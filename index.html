@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Мой плеер</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f0f14">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #16161d, #0b0b10);
+    color: #eee;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    padding: 20px 16px 12px;
+    text-align: center;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+  }
+  #status {
+    text-align: center;
+    color: #888;
+    font-size: 13px;
+    padding: 0 16px 10px;
+  }
+  #list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 12px 140px;
+  }
+  .track {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    margin: 6px 0;
+    border-radius: 12px;
+    background: #1c1c26;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .track:active { background: #2a2a38; }
+  .track.playing {
+    background: #3a2f57;
+    border: 1px solid #7c5cff;
+  }
+  .track .icon {
+    width: 34px; height: 34px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: #333;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .track .name {
+    flex: 1;
+    font-size: 14px;
+    word-break: break-word;
+  }
+  .track .cached {
+    font-size: 11px;
+    color: #6cff9e;
+  }
+  #player-bar {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: #14141c;
+    border-top: 1px solid #2a2a38;
+    padding: 10px 16px calc(14px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  #now-playing {
+    font-size: 14px;
+    text-align: center;
+    color: #ddd;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+  }
+  #controls button {
+    background: none;
+    border: none;
+    color: #eee;
+    font-size: 26px;
+    cursor: pointer;
+    padding: 6px;
+  }
+  #playBtn {
+    width: 54px; height: 54px;
+    border-radius: 50%;
+    background: #7c5cff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+  }
+  #seek {
+    width: 100%;
+    accent-color: #7c5cff;
+  }
+  .time-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #999;
+  }
+  #upload-box {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    padding: 0 16px 10px;
+    flex-wrap: wrap;
+  }
+  #reload, #settingsBtn, #uploadBtn {
+    background: #2a2a38;
+    color: #ddd;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-block;
+  }
+  #uploadBtn {
+    background: #7c5cff;
+    color: #fff;
+  }
+  #localUploadBtn {
+    background: #2f9e6b;
+    color: #fff;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-block;
+  }
+  #settings-panel {
+    margin: 0 16px 14px;
+    padding: 12px;
+    background: #1c1c26;
+    border-radius: 12px;
+    font-size: 13px;
+  }
+  #settings-panel input[type="password"] {
+    width: 100%;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #0f0f14;
+    color: #eee;
+    margin: 8px 0;
+  }
+  #settings-panel button {
+    background: #333;
+    color: #ddd;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    margin-right: 8px;
+    cursor: pointer;
+  }
+  #uploadProgress {
+    padding: 0 16px 10px;
+    font-size: 13px;
+    color: #6cff9e;
+  }
+  .empty {
+    text-align: center;
+    color: #888;
+    padding: 40px 20px;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎵 Мои музыки</h1>
+</header>
+<div id="status">Загрузка списка...</div>
+
+<div id="upload-box">
+  <button id="reload" onclick="loadTracks()">Обновить список</button>
+  <label id="uploadBtn" for="fileInput">⬆ Опубликовать в общее хранилище</label>
+  <input type="file" id="fileInput" accept="audio/*" multiple style="display:none;">
+  <label id="localUploadBtn" for="localFileInput">📱 Сохранить в память телефона</label>
+  <input type="file" id="localFileInput" accept="audio/*" multiple style="display:none;">
+  <button id="cachedFilterBtn" onclick="toggleCachedFilter()">📥 Скачанные</button>
+</div>
+
+<div id="uploadProgress"></div>
+
+<div id="list"></div>
+
+<div id="player-bar" style="display:none;">
+  <div id="now-playing">—</div>
+  <input type="range" id="seek" value="0" min="0" max="100" step="0.1">
+  <div class="time-row"><span id="curTime">0:00</span><span id="durTime">0:00</span></div>
+  <div id="controls">
+    <button onclick="prevTrack()">⏮</button>
+    <button id="playBtn" onclick="togglePlay()">▶</button>
+    <button onclick="nextTrack()">⏭</button>
+    <button id="modeBtn" onclick="cycleMode()" title="Режим воспроизведения">🔁</button>
+  </div>
+</div>
+
+<audio id="audio" preload="metadata"></audio>
+
+<script>
+// ====== НАСТРОЙКИ SUPABASE ======
+const SUPABASE_URL = "https://amerqphmyqboylsrlgwc.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_LrYtVh3JF_Re8uB9RLS0WA_usfbjAmQ";
+const BUCKET = "music";
+const AUDIO_EXT = [".mp3", ".ogg", ".wav", ".m4a", ".flac", ".aac"];
+// ====================================
+
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let tracks = [];       // { name, rawUrl }
+let currentIndex = -1;
+let playMode = "order"; // "order" | "repeat" | "shuffle"
+let cachedUrls = new Set();
+let showOnlyCached = false;
+const audio = document.getElementById("audio");
+const listEl = document.getElementById("list");
+const statusEl = document.getElementById("status");
+const playerBar = document.getElementById("player-bar");
+
+function isAudioFile(name) {
+  return AUDIO_EXT.some(ext => name.toLowerCase().endsWith(ext));
+}
+
+async function fetchSharedTracks() {
+  const { data, error } = await supabaseClient.storage.from(BUCKET).list("", {
+    limit: 200,
+    sortBy: { column: "created_at", order: "desc" }
+  });
+  if (error) throw new Error(error.message);
+  const result = [];
+  for (const item of data || []) {
+    if (item.name && isAudioFile(item.name) && item.id) {
+      const { data: pub } = supabaseClient.storage.from(BUCKET).getPublicUrl(item.name);
+      result.push({ name: item.name, rawUrl: pub.publicUrl });
+    }
+  }
+  return result;
+}
+
+// ==== Локальное хранилище на телефоне (IndexedDB, без ключей и интернета) ====
+const DB_NAME = "local-music-db";
+const STORE_NAME = "tracks";
+
+function openLocalDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore(STORE_NAME, { keyPath: "name" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveLocalTrack(name, blob) {
+  const db = await openLocalDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).put({ name, blob });
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function getAllLocalTracks() {
+  const db = await openLocalDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readonly");
+    const req = tx.objectStore(STORE_NAME).getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function deleteLocalTrack(name) {
+  const db = await openLocalDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    tx.objectStore(STORE_NAME).delete(name);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+document.getElementById("localFileInput").addEventListener("change", async (e) => {
+  const files = Array.from(e.target.files);
+  if (files.length === 0) return;
+  const progressEl = document.getElementById("uploadProgress");
+  for (const file of files) {
+    progressEl.textContent = `Сохраняю в память телефона: ${file.name}...`;
+    try {
+      await saveLocalTrack(file.name, file);
+      progressEl.textContent = `✓ Сохранено на телефоне: ${file.name}`;
+    } catch (err) {
+      progressEl.textContent = `Ошибка: ${err.message}`;
+    }
+  }
+  e.target.value = "";
+  loadTracks();
+});
+
+async function loadTracks() {
+  statusEl.textContent = "Загрузка списка...";
+  listEl.innerHTML = "";
+  tracks = [];
+
+  // Сначала добавляем локальные треки с телефона (работают всегда, даже без сети)
+  try {
+    const localTracks = await getAllLocalTracks();
+    for (const lt of localTracks) {
+      tracks.push({ name: lt.name, rawUrl: URL.createObjectURL(lt.blob), isLocal: true });
+    }
+  } catch (e) { /* IndexedDB может быть недоступен — пропускаем */ }
+
+  try {
+    const shared = await fetchSharedTracks();
+    tracks.push(...shared);
+
+    if (tracks.length === 0) {
+      statusEl.textContent = "";
+      listEl.innerHTML = `<div class="empty">Аудиофайлы не найдены.<br>Опубликуй трек в общее хранилище, либо сохрани трек в память телефона.</div>`;
+      return;
+    }
+
+    statusEl.textContent = `Найдено треков: ${tracks.length}`;
+    renderList();
+    await markCached();
+  } catch (err) {
+    if (tracks.length > 0) {
+      statusEl.textContent = "Нет сети — показываю локальные и офлайн-треки.";
+      renderList();
+      await markCached();
+    } else {
+      statusEl.textContent = "Не удалось загрузить список (нет сети?). Показываю сохранённые офлайн-треки, если есть.";
+      await loadFromCacheOnly();
+    }
+  }
+}
+
+function renderList() {
+  listEl.innerHTML = "";
+  const visibleTracks = showOnlyCached
+    ? tracks.map((t, i) => ({ t, i })).filter(({ t }) => t.isLocal || cachedUrls.has(t.rawUrl))
+    : tracks.map((t, i) => ({ t, i }));
+
+  if (showOnlyCached && visibleTracks.length === 0) {
+    listEl.innerHTML = `<div class="empty">Пока нет скачанных (офлайн) треков.<br>Проиграй трек хотя бы раз при интернете — он сохранится для офлайна.</div>`;
+    return;
+  }
+
+  visibleTracks.forEach(({ t, i }) => {
+    const div = document.createElement("div");
+    div.className = "track";
+    div.id = "track-" + i;
+    if (i === currentIndex) div.classList.add("playing");
+    div.onclick = () => playTrack(i);
+    const badge = t.isLocal ? "📱 в телефоне" : (cachedUrls.has(t.rawUrl) ? "✓ офлайн" : "");
+    const delBtn = t.isLocal ? `<button onclick="event.stopPropagation(); removeLocalTrack('${t.name.replace(/'/g, "\\'")}')" style="background:none;border:none;color:#ff6c6c;font-size:16px;padding:4px 8px;">✕</button>` : "";
+    div.innerHTML = `
+      <div class="icon">🎧</div>
+      <div class="name">${t.name}</div>
+      <div class="cached" id="cached-${i}">${badge}</div>
+      ${delBtn}
+    `;
+    listEl.appendChild(div);
+  });
+}
+
+async function removeLocalTrack(name) {
+  await deleteLocalTrack(name);
+  loadTracks();
+}
+
+function toggleCachedFilter() {
+  showOnlyCached = !showOnlyCached;
+  document.getElementById("cachedFilterBtn").textContent = showOnlyCached ? "📥 Все треки" : "📥 Скачанные";
+  renderList();
+}
+
+// Проверяем, какие треки уже лежат в офлайн-кеше
+async function markCached() {
+  if (!('caches' in window)) return;
+  const cache = await caches.open('audio-cache-v1');
+  cachedUrls = new Set();
+  for (let i = 0; i < tracks.length; i++) {
+    const match = await cache.match(tracks[i].rawUrl);
+    if (match) {
+      cachedUrls.add(tracks[i].rawUrl);
+      const el = document.getElementById(`cached-${i}`);
+      if (el) el.textContent = "✓ офлайн";
+    }
+  }
+  if (showOnlyCached) renderList();
+}
+
+// Если нет интернета вообще — собираем список треков только из того, что уже в кеше
+async function loadFromCacheOnly() {
+  if (!('caches' in window)) return;
+  const cache = await caches.open('audio-cache-v1');
+  const keys = await cache.keys();
+  tracks = keys.map(req => ({
+    name: decodeURIComponent(req.url.split("/").pop()),
+    rawUrl: req.url
+  }));
+  renderList();
+  tracks.forEach((_, i) => {
+    const el = document.getElementById(`cached-${i}`);
+    if (el) el.textContent = "✓ офлайн";
+  });
+}
+
+function playTrack(i) {
+  currentIndex = i;
+  const t = tracks[i];
+  audio.src = t.rawUrl;
+  audio.play().catch(() => {});
+  document.querySelectorAll(".track").forEach(el => el.classList.remove("playing"));
+  document.getElementById("track-" + i)?.classList.add("playing");
+  document.getElementById("now-playing").textContent = t.name;
+  playerBar.style.display = "flex";
+  updateMediaSession(t.name);
+  if (!t.isLocal) cacheCurrentTrack(t.rawUrl);
+}
+
+function togglePlay() {
+  if (audio.paused) audio.play(); else audio.pause();
+}
+
+function nextTrack() {
+  if (tracks.length === 0) return;
+  if (playMode === "repeat") {
+    playTrack(currentIndex === -1 ? 0 : currentIndex);
+    return;
+  }
+  if (playMode === "shuffle") {
+    if (tracks.length === 1) { playTrack(0); return; }
+    let next;
+    do { next = Math.floor(Math.random() * tracks.length); } while (next === currentIndex);
+    playTrack(next);
+    return;
+  }
+  playTrack((currentIndex + 1) % tracks.length);
+}
+
+function prevTrack() {
+  if (tracks.length === 0) return;
+  if (playMode === "shuffle") {
+    if (tracks.length === 1) { playTrack(0); return; }
+    let prev;
+    do { prev = Math.floor(Math.random() * tracks.length); } while (prev === currentIndex);
+    playTrack(prev);
+    return;
+  }
+  playTrack((currentIndex - 1 + tracks.length) % tracks.length);
+}
+
+const MODE_ICONS = { order: "🔁", repeat: "🔂", shuffle: "🔀" };
+const MODE_ORDER = ["order", "repeat", "shuffle"];
+function cycleMode() {
+  const idx = MODE_ORDER.indexOf(playMode);
+  playMode = MODE_ORDER[(idx + 1) % MODE_ORDER.length];
+  document.getElementById("modeBtn").textContent = MODE_ICONS[playMode];
+}
+
+audio.addEventListener("play", () => document.getElementById("playBtn").textContent = "⏸");
+audio.addEventListener("pause", () => document.getElementById("playBtn").textContent = "▶");
+audio.addEventListener("ended", nextTrack);
+
+audio.addEventListener("timeupdate", () => {
+  const seek = document.getElementById("seek");
+  if (!isNaN(audio.duration)) {
+    seek.value = (audio.currentTime / audio.duration) * 100;
+    document.getElementById("curTime").textContent = formatTime(audio.currentTime);
+    document.getElementById("durTime").textContent = formatTime(audio.duration);
+  }
+});
+
+document.getElementById("seek").addEventListener("input", (e) => {
+  if (!isNaN(audio.duration)) {
+    audio.currentTime = (e.target.value / 100) * audio.duration;
+  }
+});
+
+function formatTime(sec) {
+  sec = Math.floor(sec || 0);
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+// ==== Управление с экрана блокировки / шторки уведомлений ====
+function updateMediaSession(title) {
+  if (!("mediaSession" in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: title,
+    artist: "Мой плеер",
+    album: "Общее хранилище"
+  });
+  navigator.mediaSession.setActionHandler("play", () => audio.play());
+  navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+  navigator.mediaSession.setActionHandler("previoustrack", prevTrack);
+  navigator.mediaSession.setActionHandler("nexttrack", nextTrack);
+}
+
+// ==== Кешируем трек при первом проигрывании, чтобы потом играл офлайн ====
+async function cacheCurrentTrack(url) {
+  if (!('caches' in window)) return;
+  try {
+    const cache = await caches.open('audio-cache-v1');
+    const already = await cache.match(url);
+    if (!already) {
+      await cache.add(url);
+    }
+  } catch (e) {
+    // если офлайн — просто пропускаем, будет играть из сети когда появится связь
+  }
+}
+
+// Регистрируем Service Worker (нужен для офлайн-режима)
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(console.error);
+  });
+}
+
+// ==== Публикация файлов с устройства в общее хранилище (Supabase) ====
+document.getElementById("fileInput").addEventListener("change", async (e) => {
+  const files = Array.from(e.target.files);
+  if (files.length === 0) return;
+
+  const progressEl = document.getElementById("uploadProgress");
+  for (const file of files) {
+    progressEl.textContent = `Загружаю: ${file.name}...`;
+    try {
+      await uploadFileToSupabase(file);
+      progressEl.textContent = `✓ Опубликовано: ${file.name}`;
+    } catch (err) {
+      progressEl.textContent = `Ошибка при загрузке ${file.name}: ${err.message}`;
+      console.error(err);
+    }
+  }
+  e.target.value = "";
+  setTimeout(() => loadTracks(), 1000);
+});
+
+async function uploadFileToSupabase(file) {
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const path = `${Date.now()}_${safeName}`;
+  const { error } = await supabaseClient.storage.from(BUCKET).upload(path, file, {
+    cacheControl: "3600",
+    upsert: false
+  });
+  if (error) throw new Error(error.message);
+}
+
+loadTracks();
+</script>
+</body>
+</html>
